@@ -156,4 +156,3 @@ Pass | Start UTC        | End UTC          | Dur    | Night% | Peak (Faraday)   
 ## License
 
 Open-source for amateur radio and educational use.
-EOF
