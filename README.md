@@ -2,7 +2,7 @@
 
 A lightweight, zero-dependency C command-line tool for scheduling **6-meter (50.1 MHz) Earth–Moon–Earth (Moonbounce)** amateur radio contacts.
 
-Given two stations' call signs, 4-character Maidenhead grid squares, individual antenna elevation limits, and a UTC date range, `eme_planner` calculates every mutual visibility window along with Earth–Moon path loss, 50 MHz galactic sky noise degradation, geometric polarization offset, Faraday rotation peak/average losses, two-way Doppler shift, and solar proximity warnings.
+Given two stations' call signs, 4-character Maidenhead grid squares, individual antenna elevation limits, and a UTC date range, `eme_planner` calculates every mutual visibility window along with Earth–Moon path loss, 50 MHz galactic sky noise degradation, geometric polarization offset, Faraday rotation peak/average/worst losses, two-way Doppler shift, and solar proximity warnings.
 
 ---
 
@@ -16,7 +16,7 @@ Given two stations' call signs, 4-character Maidenhead grid squares, individual 
   * **Spatial Polarization Offset & Loss (`PolOff` / `PolDeg`):** Computes geometric polarization mismatch angle (0°–90°) from both stations' parallactic angles and theoretical mismatch loss \(-20 \log_{10}(\cos\Delta\theta)\) (capped at `20.0 dB`).
   * **Two-Way Doppler Shift (`Dopp(Hz)`):** Calculates exact 50.1 MHz path Doppler shift from topocentric lunar range rates.
   * **Solar Noise Proximity (`SunSep`):** Tracks Sun–Moon angular separation and flags windows under `25.0°` with `SUN!`.
-* **Automated Best-Window Pass Summary:** Groups contiguous visibility intervals into passes and highlights optimal UTC timestamps across three propagation regimes: **Peak (Faraday)**, **Avg Faraday (-3dB)**, and **Steady (Low-TEC)**.
+* **Automated Best-Window Pass Summary:** Groups contiguous visibility intervals into passes and highlights optimal UTC timestamps across Faraday rotation regimes (**Peak**, **Avg -3dB**, **Worst -20dB**) and quiet nighttime **Steady (Low-TEC)** conditions.
 
 ---
 
@@ -85,6 +85,7 @@ Enter Step Interval in minutes (e.g., 5, 10, 15): 15
 | **`Dur`** | Total duration of mutual visibility (`XhYYm`). |
 | **`Peak (Faraday)`** | Minimum `PathSky` loss during active Faraday rotation—occurs when the ionosphere momentarily twists the wave into alignment (`~0 dB` polarization loss). |
 | **`Avg Faraday (-3dB)`** | Realistic median loss (`PathSky + 3.0 dB`) expected during random Faraday rotation cycling ($\cos^2(45^\circ) = 0.5$). |
+| **`Worst Faraday (-20dB)`** | Worst-case cross-polarized null floor (`PathSky + 20.0 dB`) when Faraday rotation twists the wave 90° out of alignment with a linear Yagi. |
 | **`Steady (Low-TEC)`** | Minimum `Tot+Pol` loss during low-TEC conditions (e.g., late night) when Faraday rotation ceases and signal strength is governed solely by fixed geometric `PolOff`. |
 | **`Min SunSep`** | Closest Sun–Moon angular separation during the pass (`SUN!` if `< 25.0°`). |
 

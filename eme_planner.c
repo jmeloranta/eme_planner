@@ -476,36 +476,39 @@ int main() {
   }
   printf("\n=== Best-Window Pass Summary (%d Pass%s Found) ===\n",
 	 pass_count, (pass_count == 1) ? "" : "es");
-  printf("%-4s | %-16s | %-16s | %-6s | %-22s | %-22s | %-24s | %-11s\n",
-	 "Pass", "Start UTC", "End UTC", "Dur", "Peak (Faraday)", "Avg Faraday (-3dB)", "Steady (Low-TEC)", "Min SunSep");
-  printf("----------------------------------------------------------------------------------------------------------------------------------------------\n");
+  printf("%-4s | %-16s | %-16s | %-6s | %-20s | %-20s | %-21s | %-22s | %-11s\n",
+	 "Pass", "Start UTC", "End UTC", "Dur", "Peak (Faraday)", "Avg Faraday (-3dB)", "Worst Faraday (-20dB)", "Steady (Low-TEC)", "Min SunSep");
+  printf("----------------------------------------------------------------------------------------------------------------------------------------------------------------\n");
   int overall_best_idx = 0;
   for (int p = 0; p < pass_count; p++) {
     if (passes[p].min_pathsky_deg < passes[overall_best_idx].min_pathsky_deg) {
       overall_best_idx = p;
     }
     char s_buf[20], e_buf[20], bps_buf[20], btp_buf[20];
-    char peak_col[32], avg_col[32], steady_col[32], dur_col[32];
+    char peak_col[32], avg_col[32], worst_col[32], steady_col[32], dur_col[32];
     format_utc(passes[p].start_t, s_buf, sizeof(s_buf));
     format_utc(passes[p].end_t, e_buf, sizeof(e_buf));
     format_utc(passes[p].best_pathsky_t, bps_buf, sizeof(bps_buf));
     format_utc(passes[p].best_totpol_t, btp_buf, sizeof(btp_buf));
     int dur_min = (int)((passes[p].end_t - passes[p].start_t) / 60) + step_min;
     double avg_faraday = passes[p].min_pathsky_deg + FARADAY_AVG_LOSS_DB;
+    double worst_faraday = passes[p].min_pathsky_deg + MAX_POL_LOSS_DB;
     snprintf(dur_col, sizeof(dur_col), "%dh%02dm", dur_min / 60, dur_min % 60);
     snprintf(peak_col, sizeof(peak_col), "%s (-%.2fdB)", bps_buf + 11, passes[p].min_pathsky_deg);
     snprintf(avg_col, sizeof(avg_col), "%s (-%.2fdB)", bps_buf + 11, avg_faraday);
+    snprintf(worst_col, sizeof(worst_col), "%s (-%.2fdB)", bps_buf + 11, worst_faraday);
     snprintf(steady_col, sizeof(steady_col), "%s (-%.2fdB)", btp_buf + 11, passes[p].min_totpol_deg);
     const char *sun_warn = (passes[p].min_sun_sep < SUN_WARN_DEG) ? "SUN!" : "";
-    printf("#%-3d | %-16s | %-16s | %-6s | %-22s | %-22s | %-24s | %5.1f° %-4s\n",
-	   p + 1, s_buf, e_buf, dur_col, peak_col, avg_col, steady_col, passes[p].min_sun_sep, sun_warn);
+    printf("#%-3d | %-16s | %-16s | %-6s | %-20s | %-20s | %-21s | %-22s | %5.1f° %-4s\n",
+	   p + 1, s_buf, e_buf, dur_col, peak_col, avg_col, worst_col, steady_col, passes[p].min_sun_sep, sun_warn);
   }
   char top_time[20];
   format_utc(passes[overall_best_idx].best_pathsky_t, top_time, sizeof(top_time));
-  printf("\n-> Prime Window Overall: Pass #%d at %s UTC (Peak Faraday: -%.2f dB, Avg Faraday: -%.2f dB, Steady Low-TEC: -%.2f dB)\n",
+  printf("\n-> Prime Window Overall: Pass #%d at %s UTC (Peak Faraday: -%.2f dB, Avg Faraday: -%.2f dB, Worst Faraday: -%.2f dB, Steady Low-TEC: -%.2f dB)\n",
 	 overall_best_idx + 1, top_time,
 	 passes[overall_best_idx].min_pathsky_deg,
 	 passes[overall_best_idx].min_pathsky_deg + FARADAY_AVG_LOSS_DB,
+	 passes[overall_best_idx].min_pathsky_deg + MAX_POL_LOSS_DB,
 	 passes[overall_best_idx].min_totpol_deg);
   return 0;
 }
