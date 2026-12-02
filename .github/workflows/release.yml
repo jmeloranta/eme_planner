@@ -36,8 +36,11 @@ jobs:
           if [ "${{ matrix.os }}" == "macos-latest" ]; then
             # Build a universal binary for both Intel and Apple Silicon Macs
             gcc -O2 -Wall -Wextra -std=c11 -arch x86_64 -arch arm64 eme_planner.c -o ${{ matrix.binary_name }} -lm
+          elif [ "${{ matrix.os }}" == "windows-latest" ]; then
+            # Static linking bundles runtime libraries so no external DLLs are required
+            gcc -O2 -Wall -Wextra -std=c11 -static eme_planner.c -o ${{ matrix.binary_name }} -lm
           else
-            # Uses standard GCC on Linux and MSYS2/MinGW GCC pre-installed on Windows runners
+            # Standard Linux build
             gcc -O2 -Wall -Wextra -std=c11 eme_planner.c -o ${{ matrix.binary_name }} -lm
           fi
           mv ${{ matrix.binary_name }} ${{ matrix.asset_name }}
