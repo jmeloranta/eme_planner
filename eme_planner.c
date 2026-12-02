@@ -13,15 +13,16 @@
 #define RAD2DEG(r) ((r) * 180.0 / M_PI)
 
 // 6m (50.1 MHz) EME Constants
-#define FREQ_MHZ        50.1
-#define SPEED_OF_LIGHT  299792.458 // km/s
-#define EARTH_RADIUS_KM 6378.14
-#define PERIGEE_KM      356500.0
-#define T_SKY_COLD      4500.0     // Cold galactic pole sky temp at 50.1 MHz (Kelvin)
-#define T_RX_6M         75.0       // Typical 6m LNA/receiver noise temp (~1.0 dB NF)
-#define SUN_WARN_DEG    25.0       // Sun-Moon separation warning threshold
-#define MAX_POL_LOSS_DB 20.0       // Realistic Yagi cross-pol isolation cap (dB)
-#define MAX_PASSES      256
+#define FREQ_MHZ            50.1
+#define SPEED_OF_LIGHT      299792.458 // km/s
+#define EARTH_RADIUS_KM     6378.14
+#define PERIGEE_KM          356500.0
+#define T_SKY_COLD          4500.0     // Cold galactic pole sky temp at 50.1 MHz (Kelvin)
+#define T_RX_6M             75.0       // Typical 6m LNA/receiver noise temp (~1.0 dB NF)
+#define SUN_WARN_DEG        25.0       // Sun-Moon separation warning threshold
+#define MAX_POL_LOSS_DB     20.0       // Realistic Yagi cross-pol isolation cap (dB)
+#define FARADAY_AVG_LOSS_DB 3.0        // Median polarization loss during random Faraday rotation (dB)
+#define MAX_PASSES          256
 
 typedef struct {
     double az;           // Topocentric Azimuth in degrees (0-360)
@@ -275,7 +276,7 @@ MoonPos calc_moon(double jd, double lat_deg, double lon_deg) {
     double x_q = tan(lat_rad) * cos(dec_rad) - sin(dec_rad) * cos(lha);
     double q_deg = RAD2DEG(atan2(y_q, x_q));
 
-    // Diurnal parallax & exact topocentric distance (law of cosines in Earth-Observer-Moon triangle)
+    // Diurnal parallax & exact topocentric distance
     double parallax = asin(1.0 / r);
     double el_topo = el_geoc - parallax * cos(el_geoc);
     double dist_km = r * EARTH_RADIUS_KM;
@@ -299,11 +300,10 @@ double calc_doppler_hz(double jd, double my_lat, double my_lon, double dx_lat, d
   double dt_days = dt_sec / 86400.0;
   MoonPos my_minus = calc_moon(jd - dt_days, my_lat, my_lon);
   MoonPos my_plus  = calc_moon(jd + dt_days, my_lat, my_lon);
-  double v_my = (my_plus.topo_dist_km - my_minus.topo_dist_km) / (2.0 * dt_sec); // km/s
+  double v_my = (my_plus.topo_dist_km - my_minus.topo_dist_km) / (2.0 * dt_sec);
   MoonPos dx_minus = calc_moon(jd - dt_days, dx_lat, dx_lon);
   MoonPos dx_plus  = calc_moon(jd + dt_days, dx_lat, dx_lon);
-  double v_dx = (dx_plus.topo_dist_km - dx_minus.topo_dist_km) / (2.0 * dt_sec); // km/s
-  // Positive Doppler when total path distance is shrinking (v_my + v_dx < 0)
+  double v_dx = (dx_plus.topo_dist_km - dx_minus.topo_dist_km) / (2.0 * dt_sec);
   return -(FREQ_MHZ * 1e6 / SPEED_OF_LIGHT) * (v_my + v_dx);
 }
 
@@ -476,33 +476,36 @@ int main() {
   }
   printf("\n=== Best-Window Pass Summary (%d Pass%s Found) ===\n",
 	 pass_count, (pass_count == 1) ? "" : "es");
-  printf("%-4s | %-16s | %-16s | %-6s | %-25s | %-25s | %-11s\n",
-	 "Pass", "Start UTC", "End UTC", "Dur", "Best Path+Sky (Faraday)", "Best Tot+Pol (Low-TEC)", "Min SunSep");
-  printf("----------------------------------------------------------------------------------------------------------------------------\n");
+  printf("%-4s | %-16s | %-16s | %-6s | %-22s | %-22s | %-24s | %-11s\n",
+	 "Pass", "Start UTC", "End UTC", "Dur", "Peak (Faraday)", "Avg Faraday (-3dB)", "Steady (Low-TEC)", "Min SunSep");
+  printf("----------------------------------------------------------------------------------------------------------------------------------------------\n");
   int overall_best_idx = 0;
   for (int p = 0; p < pass_count; p++) {
     if (passes[p].min_pathsky_deg < passes[overall_best_idx].min_pathsky_deg) {
       overall_best_idx = p;
     }
     char s_buf[20], e_buf[20], bps_buf[20], btp_buf[20];
-    char bps_col[32], btp_col[32], dur_col[32];
+    char peak_col[32], avg_col[32], steady_col[32], dur_col[32];
     format_utc(passes[p].start_t, s_buf, sizeof(s_buf));
     format_utc(passes[p].end_t, e_buf, sizeof(e_buf));
     format_utc(passes[p].best_pathsky_t, bps_buf, sizeof(bps_buf));
     format_utc(passes[p].best_totpol_t, btp_buf, sizeof(btp_buf));
     int dur_min = (int)((passes[p].end_t - passes[p].start_t) / 60) + step_min;
+    double avg_faraday = passes[p].min_pathsky_deg + FARADAY_AVG_LOSS_DB;
     snprintf(dur_col, sizeof(dur_col), "%dh%02dm", dur_min / 60, dur_min % 60);
-    snprintf(bps_col, sizeof(bps_col), "%s (-%.2fdB)", bps_buf + 11, passes[p].min_pathsky_deg);
-    snprintf(btp_col, sizeof(btp_col), "%s (-%.2fdB)", btp_buf + 11, passes[p].min_totpol_deg);
+    snprintf(peak_col, sizeof(peak_col), "%s (-%.2fdB)", bps_buf + 11, passes[p].min_pathsky_deg);
+    snprintf(avg_col, sizeof(avg_col), "%s (-%.2fdB)", bps_buf + 11, avg_faraday);
+    snprintf(steady_col, sizeof(steady_col), "%s (-%.2fdB)", btp_buf + 11, passes[p].min_totpol_deg);
     const char *sun_warn = (passes[p].min_sun_sep < SUN_WARN_DEG) ? "SUN!" : "";
-    printf("#%-3d | %-16s | %-16s | %-6s | %-25s | %-25s | %5.1f° %-4s\n",
-	   p + 1, s_buf, e_buf, dur_col, bps_col, btp_col, passes[p].min_sun_sep, sun_warn);
+    printf("#%-3d | %-16s | %-16s | %-6s | %-22s | %-22s | %-24s | %5.1f° %-4s\n",
+	   p + 1, s_buf, e_buf, dur_col, peak_col, avg_col, steady_col, passes[p].min_sun_sep, sun_warn);
   }
   char top_time[20];
   format_utc(passes[overall_best_idx].best_pathsky_t, top_time, sizeof(top_time));
-  printf("\n-> Prime Window Overall: Pass #%d at %s UTC (Path+Sky: -%.2f dB, Tot+Pol: -%.2f dB)\n",
+  printf("\n-> Prime Window Overall: Pass #%d at %s UTC (Peak Faraday: -%.2f dB, Avg Faraday: -%.2f dB, Steady Low-TEC: -%.2f dB)\n",
 	 overall_best_idx + 1, top_time,
 	 passes[overall_best_idx].min_pathsky_deg,
+	 passes[overall_best_idx].min_pathsky_deg + FARADAY_AVG_LOSS_DB,
 	 passes[overall_best_idx].min_totpol_deg);
   return 0;
 }

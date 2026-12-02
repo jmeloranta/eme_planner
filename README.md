@@ -2,7 +2,7 @@
 
 A lightweight, zero-dependency C command-line tool for scheduling **6-meter (50.1 MHz) Earth–Moon–Earth (Moonbounce)** amateur radio contacts.
 
-Given two stations' call signs, 4-character Maidenhead grid squares, individual antenna elevation limits, and a UTC date range, `eme_planner` calculates every mutual visibility window along with Earth–Moon path loss, 50 MHz galactic sky noise degradation, geometric polarization offset, two-way Doppler shift, and solar proximity warnings.
+Given two stations' call signs, 4-character Maidenhead grid squares, individual antenna elevation limits, and a UTC date range, `eme_planner` calculates every mutual visibility window along with Earth–Moon path loss, 50 MHz galactic sky noise degradation, geometric polarization offset, Faraday rotation peak/average losses, two-way Doppler shift, and solar proximity warnings.
 
 ---
 
@@ -16,7 +16,7 @@ Given two stations' call signs, 4-character Maidenhead grid squares, individual 
   * **Spatial Polarization Offset & Loss (`PolOff` / `PolDeg`):** Computes geometric polarization mismatch angle (0°–90°) from both stations' parallactic angles and theoretical mismatch loss \(-20 \log_{10}(\cos\Delta\theta)\) (capped at `20.0 dB`).
   * **Two-Way Doppler Shift (`Dopp(Hz)`):** Calculates exact 50.1 MHz path Doppler shift from topocentric lunar range rates.
   * **Solar Noise Proximity (`SunSep`):** Tracks Sun–Moon angular separation and flags windows under `25.0°` with `SUN!`.
-* **Automated Best-Window Pass Summary:** Groups contiguous visibility intervals into passes and highlights the optimal UTC timestamps for both Faraday-active (`Path+Sky`) and quiet nighttime low-TEC (`Tot+Pol`) conditions.
+* **Automated Best-Window Pass Summary:** Groups contiguous visibility intervals into passes and highlights optimal UTC timestamps across three propagation regimes: **Peak (Faraday)**, **Avg Faraday (-3dB)**, and **Steady (Low-TEC)**.
 
 ---
 
@@ -57,7 +57,9 @@ Enter Step Interval in minutes (e.g., 5, 10, 15): 15
 
 ---
 
-## Understanding the Output Columns
+## Understanding the Output
+
+### Detailed Interval Table Columns
 
 | Column | Description |
 | :--- | :--- |
@@ -69,10 +71,22 @@ Enter Step Interval in minutes (e.g., 5, 10, 15): 15
 | **`SkyDeg`** | Galactic sky noise SNR degradation at 50.1 MHz relative to `4,500 K` cold sky. |
 | **`PolOff`** | Geometric spatial polarization offset ($0^\circ$–$90^\circ$) between horizontal linear antennas. |
 | **`PolDeg`** | Theoretical polarization mismatch loss from `PolOff` (capped at `-20.00 dB`). |
-| **`PathSky`** | `DistDeg + SkyDeg`. Primary metric during daytime/twilight when ionospheric Faraday rotation sweeps polarization through peaks and nulls. |
-| **`Tot+Pol`** | `DistDeg + SkyDeg + PolDeg`. Primary metric during quiet nighttime low-TEC periods when Faraday rotation is minimal. |
+| **`PathSky`** | `DistDeg + SkyDeg`. Represents the best-case alignment ceiling when active Faraday rotation sweeps polarization through peaks and nulls. |
+| **`Tot+Pol`** | `DistDeg + SkyDeg + PolDeg`. Represents steady-state loss during quiet nighttime low-TEC periods when Faraday rotation stops and fixed geometric alignment dominates. |
 | **`Dopp(Hz)`** | Total two-way EME Doppler shift at 50.1 MHz (`+` = approaching, `-` = receding). |
 | **`SunSep`** | Angular separation between the Sun and Moon (`SUN!` warning when `< 25.0°`). |
+
+### Best-Window Pass Summary Columns
+
+| Column | Description |
+| :--- | :--- |
+| **`Pass`** | Sequential pass number within the requested date window. |
+| **`Start UTC` / `End UTC`** | First and last mutually visible timestamps in the pass. |
+| **`Dur`** | Total duration of mutual visibility (`XhYYm`). |
+| **`Peak (Faraday)`** | Minimum `PathSky` loss during active Faraday rotation—occurs when the ionosphere momentarily twists the wave into alignment (`~0 dB` polarization loss). |
+| **`Avg Faraday (-3dB)`** | Realistic median loss (`PathSky + 3.0 dB`) expected during random Faraday rotation cycling ($\cos^2(45^\circ) = 0.5$). |
+| **`Steady (Low-TEC)`** | Minimum `Tot+Pol` loss during low-TEC conditions (e.g., late night) when Faraday rotation ceases and signal strength is governed solely by fixed geometric `PolOff`. |
+| **`Min SunSep`** | Closest Sun–Moon angular separation during the pass (`SUN!` if `< 25.0°`). |
 
 ---
 
