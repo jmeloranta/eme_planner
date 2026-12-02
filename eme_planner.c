@@ -24,7 +24,7 @@
 #define NIGHT_SUN_EL_DEG    -12.0      // Nautical twilight threshold for low-TEC stability
 #define MAX_POL_LOSS_DB     20.0       // Realistic Yagi cross-pol isolation cap (dB)
 #define MIN_GND_GAIN_DB     -8.0       // Realistic terrain null floor (dB per station)
-#define MIN_GRAZING_EL_DEG  0.25       // Effective grazing elevation for slightly negative horizon angles
+#define MIN_GRAZING_EL_DEG  0.25       // Atmospheric grazing floor for slight negative elevations
 #define FARADAY_AVG_LOSS_DB 3.0        // Median polarization loss during random Faraday rotation (dB)
 #define MAX_PASSES          256
 #define MAX_PASS_STEPS      2048
@@ -45,11 +45,9 @@ typedef struct {
 } EqPos;
 
 typedef struct {
-    char time_str[20];
-    double my_az;
-    double my_el;
-    double dx_az;
-    double dx_el;
+    time_t t;
+    double my_az, my_el;
+    double dx_az, dx_el;
     double dist_deg;
     double sky_deg;
     double gnd_gain;
@@ -61,7 +59,7 @@ typedef struct {
     const char *tec_regime;
     double sun_sep;
     const char *sun_flag;
-} StepRow;
+} StepRecord;
 
 typedef struct {
     time_t start_t;
@@ -73,7 +71,6 @@ typedef struct {
     double min_sun_sep;
     int total_steps;
     int night_steps;
-    int has_above_horizon;
 } PassSummary;
 
 double norm360(double deg) {
@@ -82,6 +79,7 @@ double norm360(double deg) {
     return deg;
 }
 
+// Supports both 4-character (e.g., EM46) and 6-character (e.g., EM46ab) Maidenhead grids
 int grid_to_latlon(const char *grid, double *lat, double *lon) {
     size_t len = strlen(grid);
     if (len != 4 && len != 6) return 0;
@@ -111,14 +109,25 @@ int grid_to_latlon(const char *grid, double *lat, double *lon) {
     }
 
     *lon = base_lon + (sub1 - 'A') * (2.0 / 24.0) + (1.0 / 24.0);
-    *lat = base_lat + (sub2 - 'A') * (1.0 / 24.0) + (1.0 / 48.0);
+    *lat = base_lat + (sub2 - 'A') * (1.0 / 24.0) + (0.5 / 24.0);
     return 1;
+}
+
+int is_leap_year(int y) {
+    return (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0));
+}
+
+int days_in_month(int y, int m) {
+    static const int mdays[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    if (m < 1 || m > 12) return 0;
+    if (m == 2 && is_leap_year(y)) return 29;
+    return mdays[m - 1];
 }
 
 int parse_utc_date(const char *date_str, int end_of_day, int step_min, time_t *out_time) {
     int y, m, d;
     if (sscanf(date_str, "%d-%d-%d", &y, &m, &d) != 3) return 0;
-    if (y < 1970 || m < 1 || m > 12 || d < 1 || d > 31) return 0;
+    if (y < 1970 || m < 1 || m > 12 || d < 1 || d > days_in_month(y, m)) return 0;
 
     int yr = y - (m <= 2);
     const int era = (yr >= 0 ? yr : yr - 399) / 400;
@@ -308,48 +317,33 @@ MoonPos calc_moon(double jd, double lat_deg, double lon_deg) {
     double ye = sin(lon_ecl_rad) * cos(lat_ecl_rad);
     double ze = sin(lat_ecl_rad);
 
-    double xeq = xe;
-    double yeq = ye * cos(oblecl) - ze * sin(oblecl);
-    double zeq = ye * sin(oblecl) + ze * cos(oblecl);
+    // Geocentric equatorial unit vector & distance (in Earth radii)
+    double xeq = r * xe;
+    double yeq = r * (ye * cos(oblecl) - ze * sin(oblecl));
+    double zeq = r * (ye * sin(oblecl) + ze * cos(oblecl));
 
-    double ra_geoc = norm360(RAD2DEG(atan2(yeq, xeq)));
-    double dec_geoc = RAD2DEG(atan2(zeq, sqrt(xeq * xeq + yeq * yeq)));
-
-    // Convert to Topocentric Equatorial Coordinates (accounting for diurnal parallax)
     double gmst = norm360(280.46061837 + 360.98564736629 * (jd - 2451545.0));
-    double lst = norm360(gmst + lon_deg);
-    double lst_rad = DEG2RAD(lst);
+    double lst_rad = DEG2RAD(norm360(gmst + lon_deg));
     double lat_rad = DEG2RAD(lat_deg);
 
-    // Geocentric Moon position vector in Earth radii
-    double xm = r * xeq;
-    double ym = r * yeq;
-    double zm = r * zeq;
+    // Geocentric observer position vector in equatorial Cartesian coordinates (Earth radii)
+    double x_obs = cos(lat_rad) * cos(lst_rad);
+    double y_obs = cos(lat_rad) * sin(lst_rad);
+    double z_obs = sin(lat_rad);
 
-    // Observer geocentric position vector in Earth radii (oblate Earth approximation)
-    double f_earth = 1.0 / 298.257223563;
-    double e2 = 2.0 * f_earth - f_earth * f_earth;
-    double sin_lat = sin(lat_rad);
-    double cos_lat = cos(lat_rad);
-    double C = 1.0 / sqrt(1.0 - e2 * sin_lat * sin_lat);
-    double S = C * (1.0 - e2);
+    // Rigorous topocentric equatorial vector (Moon minus Observer)
+    double dx_eq = xeq - x_obs;
+    double dy_eq = yeq - y_obs;
+    double dz_eq = zeq - z_obs;
 
-    double xo = C * cos_lat * cos(lst_rad);
-    double yo = C * cos_lat * sin(lst_rad);
-    double zo = S * sin_lat;
+    double topo_dist_er = sqrt(dx_eq * dx_eq + dy_eq * dy_eq + dz_eq * dz_eq);
+    double ra_topo = norm360(RAD2DEG(atan2(dy_eq, dx_eq)));
+    double dec_topo = RAD2DEG(atan2(dz_eq, sqrt(dx_eq * dx_eq + dy_eq * dy_eq)));
 
-    // Topocentric vector from observer to Moon (in Earth radii)
-    double dx = xm - xo;
-    double dy = ym - yo;
-    double dz = zm - zo;
-    double topo_r = sqrt(dx * dx + dy * dy + dz * dz);
-
-    double ra_topo = norm360(RAD2DEG(atan2(dy, dx)));
-    double dec_topo = RAD2DEG(asin(dz / topo_r));
+    // Topocentric Local Hour Angle, Azimuth, Elevation, and Parallactic Angle
+    double lha_topo = DEG2RAD(norm360(RAD2DEG(lst_rad) - ra_topo));
     double dec_topo_rad = DEG2RAD(dec_topo);
-    double lha_topo = DEG2RAD(norm360(lst - ra_topo));
 
-    // Topocentric Azimuth, Elevation, and Parallactic Angle (q)
     double sin_el = sin(lat_rad) * sin(dec_topo_rad) + cos(lat_rad) * cos(dec_topo_rad) * cos(lha_topo);
     if (sin_el > 1.0) sin_el = 1.0;
     if (sin_el < -1.0) sin_el = -1.0;
@@ -357,20 +351,20 @@ MoonPos calc_moon(double jd, double lat_deg, double lon_deg) {
 
     double y_az = -sin(lha_topo);
     double x_az = cos(lat_rad) * tan(dec_topo_rad) - sin(lat_rad) * cos(lha_topo);
-    double az = norm360(RAD2DEG(atan2(y_az, x_az)));
+    double az_topo = norm360(RAD2DEG(atan2(y_az, x_az)));
 
     double y_q = sin(lha_topo);
     double x_q = tan(lat_rad) * cos(dec_topo_rad) - sin(dec_topo_rad) * cos(lha_topo);
-    double q_deg = RAD2DEG(atan2(y_q, x_q));
+    double q_topo_deg = RAD2DEG(atan2(y_q, x_q));
 
     MoonPos pos;
-    pos.az = az;
+    pos.az = az_topo;
     pos.el = RAD2DEG(el_topo);
     pos.dist_km = r * EARTH_RADIUS_KM;
-    pos.topo_dist_km = topo_r * EARTH_RADIUS_KM;
+    pos.topo_dist_km = topo_dist_er * EARTH_RADIUS_KM;
     pos.ra_deg = ra_topo;
     pos.dec_deg = dec_topo;
-    pos.parallactic = q_deg;
+    pos.parallactic = q_topo_deg;
     return pos;
 }
 
@@ -461,22 +455,37 @@ void format_signed_db(double loss_db, char *buf, size_t len) {
     snprintf(buf, len, "%+6.2fdB", net);
 }
 
-void print_step_rows(const StepRow *rows, int count) {
-    for (int i = 0; i < count; i++) {
-        char my_pos[20], dx_pos[20], ps_str[12], tp_str[12];
-        snprintf(my_pos, sizeof(my_pos), "%5.1f / %4.1f", rows[i].my_az, rows[i].my_el);
-        snprintf(dx_pos, sizeof(dx_pos), "%5.1f / %4.1f", rows[i].dx_az, rows[i].dx_el);
-        format_signed_db(rows[i].path_sky, ps_str, sizeof(ps_str));
-        format_signed_db(rows[i].tot_pol, tp_str, sizeof(tp_str));
+void print_step_rows(const StepRecord *buf, int count) {
+    for (int k = 0; k < count; k++) {
+        char time_str[20];
+        format_utc(buf[k].t, time_str, sizeof(time_str));
+        char my_pos[20], dx_pos[20];
+        snprintf(my_pos, sizeof(my_pos), "%5.1f / %5.1f", buf[k].my_az, buf[k].my_el);
+        snprintf(dx_pos, sizeof(dx_pos), "%5.1f / %5.1f", buf[k].dx_az, buf[k].dx_el);
+        char ps_str[12], tp_str[12];
+        format_signed_db(buf[k].path_sky, ps_str, sizeof(ps_str));
+        format_signed_db(buf[k].tot_pol, tp_str, sizeof(tp_str));
 
-        printf("%-16s | %-13s | %-13s | -%4.2fdB | -%4.2fdB | %+5.2fdB | %5.1f° | -%5.2fdB | %-8s | %-8s | %+5.0fHz | %-5s | %5.1f° %-4s\n",
-               rows[i].time_str, my_pos, dx_pos, rows[i].dist_deg, rows[i].sky_deg,
-               rows[i].gnd_gain, rows[i].pol_off, rows[i].pol_deg, ps_str, tp_str,
-               rows[i].dopp_hz, rows[i].tec_regime, rows[i].sun_sep, rows[i].sun_flag);
+        printf("%-16s | %-14s | %-14s | -%4.2fdB | -%4.2fdB | %+5.2fdB | %5.1f° | -%5.2fdB | %-8s | %-8s | %+5.0fHz | %-5s | %5.1f° %-4s\n",
+               time_str, my_pos, dx_pos, buf[k].dist_deg, buf[k].sky_deg, buf[k].gnd_gain,
+               buf[k].pol_off, buf[k].pol_deg, ps_str, tp_str, buf[k].dopp_hz,
+               buf[k].tec_regime, buf[k].sun_sep, buf[k].sun_flag);
     }
 }
 
-int main() {
+// Flushes buffered pass rows if the pass ever rose above 0.0 deg at both stations
+void flush_pass(const StepRecord *buf, int count, int already_flushed, int has_above_horizon,
+                int *pass_count, int *found) {
+    if (count > 0 && (has_above_horizon || already_flushed)) {
+        print_step_rows(buf, count);
+        *found += count;
+        if (!already_flushed && *pass_count < MAX_PASSES) {
+            (*pass_count)++;
+        }
+    }
+}
+
+int main(void) {
     char my_call[16], my_grid[8];
     char dx_call[16], dx_grid[8];
     char start_date_str[16], end_date_str[16];
@@ -524,7 +533,7 @@ int main() {
     to_upper_str(dx_grid);
 
     if (!grid_to_latlon(my_grid, &my_lat, &my_lon) || !grid_to_latlon(dx_grid, &dx_lat, &dx_lon)) {
-        fprintf(stderr, "Error: Invalid 4- or 6-character Maidenhead grid format (e.g., EM46 or EM46ab).\n");
+        fprintf(stderr, "Error: Invalid 4- or 6-character Maidenhead grid format.\n");
         return 1;
     }
     if (!parse_utc_date(start_date_str, 0, step_min, &start_t) ||
@@ -554,15 +563,17 @@ int main() {
     print_lobe_peaks(dx_call, dx_ant_ft);
     printf("\n");
 
-    printf("%-16s | %-13s | %-13s | %-7s | %-7s | %-8s | %-6s | %-8s | %-8s | %-8s | %-7s | %-5s | %-11s\n",
+    printf("%-16s | %-14s | %-14s | %-7s | %-7s | %-8s | %-6s | %-8s | %-8s | %-8s | %-7s | %-5s | %-11s\n",
            "UTC Time", "My Az / El", "DX Az / El", "DistDeg", "SkyDeg", "GndGain", "PolOff", "PolDeg", "PathSky", "Tot+Pol", "DoppHz", "TEC", "SunSep");
-    printf("-----------------------------------------------------------------------------------------------------------------------------------------------------------\n");
+    printf("-------------------------------------------------------------------------------------------------------------------------------------------------------------\n");
 
     PassSummary passes[MAX_PASSES];
-    StepRow pass_rows[MAX_PASS_STEPS];
-    int pass_row_count = 0;
+    StepRecord pass_buf[MAX_PASS_STEPS];
     int pass_count = 0;
     int in_pass = 0;
+    int pass_len = 0;
+    int pass_flushed = 0;
+    int has_above_horizon = 0;
     int found = 0;
 
     for (time_t curr_t = start_t; curr_t <= end_t; curr_t += step_sec) {
@@ -593,79 +604,85 @@ int main() {
             double dx_sun_el = calc_sun_el(jd, sun, dx_lat, dx_lon);
             int is_night = (my_sun_el <= NIGHT_SUN_EL_DEG && dx_sun_el <= NIGHT_SUN_EL_DEG);
             const char *tec_regime = is_night ? "Night" : ((my_sun_el <= 0.0 && dx_sun_el <= 0.0) ? "Twil" : "Day");
-            int both_above_horizon = (my_moon.el > 0.0 && dx_moon.el > 0.0);
 
-            if (!in_pass && pass_count < MAX_PASSES) {
+            if (!in_pass) {
                 in_pass = 1;
-                pass_row_count = 0;
-                passes[pass_count].start_t = curr_t;
-                passes[pass_count].end_t = curr_t;
-                passes[pass_count].best_pathsky_t = curr_t;
-                passes[pass_count].min_pathsky_deg = path_sky;
-                passes[pass_count].best_totpol_t = curr_t;
-                passes[pass_count].min_totpol_deg = tot_pol;
-                passes[pass_count].min_sun_sep = sun_sep;
-                passes[pass_count].total_steps = 1;
-                passes[pass_count].night_steps = is_night ? 1 : 0;
-                passes[pass_count].has_above_horizon = both_above_horizon;
-            } else if (in_pass) {
-                passes[pass_count].end_t = curr_t;
-                passes[pass_count].total_steps++;
-                if (is_night) passes[pass_count].night_steps++;
-                if (both_above_horizon) passes[pass_count].has_above_horizon = 1;
-                if (path_sky < passes[pass_count].min_pathsky_deg) {
-                    passes[pass_count].min_pathsky_deg = path_sky;
+                pass_len = 0;
+                pass_flushed = 0;
+                has_above_horizon = (my_moon.el > 0.0 && dx_moon.el > 0.0);
+                if (pass_count < MAX_PASSES) {
+                    passes[pass_count].start_t = curr_t;
+                    passes[pass_count].end_t = curr_t;
                     passes[pass_count].best_pathsky_t = curr_t;
-                }
-                if (tot_pol < passes[pass_count].min_totpol_deg) {
-                    passes[pass_count].min_totpol_deg = tot_pol;
+                    passes[pass_count].min_pathsky_deg = path_sky;
                     passes[pass_count].best_totpol_t = curr_t;
-                }
-                if (sun_sep < passes[pass_count].min_sun_sep) {
+                    passes[pass_count].min_totpol_deg = tot_pol;
                     passes[pass_count].min_sun_sep = sun_sep;
+                    passes[pass_count].total_steps = 1;
+                    passes[pass_count].night_steps = is_night ? 1 : 0;
+                }
+            } else {
+                if (my_moon.el > 0.0 && dx_moon.el > 0.0) {
+                    has_above_horizon = 1;
+                }
+                if (pass_count < MAX_PASSES) {
+                    passes[pass_count].end_t = curr_t;
+                    passes[pass_count].total_steps++;
+                    if (is_night) passes[pass_count].night_steps++;
+                    if (path_sky < passes[pass_count].min_pathsky_deg) {
+                        passes[pass_count].min_pathsky_deg = path_sky;
+                        passes[pass_count].best_pathsky_t = curr_t;
+                    }
+                    if (tot_pol < passes[pass_count].min_totpol_deg) {
+                        passes[pass_count].min_totpol_deg = tot_pol;
+                        passes[pass_count].best_totpol_t = curr_t;
+                    }
+                    if (sun_sep < passes[pass_count].min_sun_sep) {
+                        passes[pass_count].min_sun_sep = sun_sep;
+                    }
                 }
             }
 
-            if (in_pass && pass_row_count < MAX_PASS_STEPS) {
-                format_utc(curr_t, pass_rows[pass_row_count].time_str, sizeof(pass_rows[pass_row_count].time_str));
-                pass_rows[pass_row_count].my_az = my_moon.az;
-                pass_rows[pass_row_count].my_el = my_moon.el;
-                pass_rows[pass_row_count].dx_az = dx_moon.az;
-                pass_rows[pass_row_count].dx_el = dx_moon.el;
-                pass_rows[pass_row_count].dist_deg = dist_deg;
-                pass_rows[pass_row_count].sky_deg = sky_deg;
-                pass_rows[pass_row_count].gnd_gain = gnd_gain;
-                pass_rows[pass_row_count].pol_off = pol_off;
-                pass_rows[pass_row_count].pol_deg = pol_deg;
-                pass_rows[pass_row_count].path_sky = path_sky;
-                pass_rows[pass_row_count].tot_pol = tot_pol;
-                pass_rows[pass_row_count].dopp_hz = dopp_hz;
-                pass_rows[pass_row_count].tec_regime = tec_regime;
-                pass_rows[pass_row_count].sun_sep = sun_sep;
-                pass_rows[pass_row_count].sun_flag = sun_flag;
-                pass_row_count++;
+            // If buffer reaches capacity mid-pass, flush rows immediately and continue buffering
+            if (pass_len == MAX_PASS_STEPS) {
+                print_step_rows(pass_buf, pass_len);
+                found += pass_len;
+                pass_len = 0;
+                pass_flushed = 1;
             }
+
+            pass_buf[pass_len].t = curr_t;
+            pass_buf[pass_len].my_az = my_moon.az;
+            pass_buf[pass_len].my_el = my_moon.el;
+            pass_buf[pass_len].dx_az = dx_moon.az;
+            pass_buf[pass_len].dx_el = dx_moon.el;
+            pass_buf[pass_len].dist_deg = dist_deg;
+            pass_buf[pass_len].sky_deg = sky_deg;
+            pass_buf[pass_len].gnd_gain = gnd_gain;
+            pass_buf[pass_len].pol_off = pol_off;
+            pass_buf[pass_len].pol_deg = pol_deg;
+            pass_buf[pass_len].path_sky = path_sky;
+            pass_buf[pass_len].tot_pol = tot_pol;
+            pass_buf[pass_len].dopp_hz = dopp_hz;
+            pass_buf[pass_len].tec_regime = tec_regime;
+            pass_buf[pass_len].sun_sep = sun_sep;
+            pass_buf[pass_len].sun_flag = sun_flag;
+            pass_len++;
         } else {
             if (in_pass) {
-                if (passes[pass_count].has_above_horizon) {
-                    print_step_rows(pass_rows, pass_row_count);
-                    found += pass_row_count;
-                    pass_count++;
-                }
-                pass_row_count = 0;
+                flush_pass(pass_buf, pass_len, pass_flushed, has_above_horizon, &pass_count, &found);
                 in_pass = 0;
+                pass_len = 0;
+                pass_flushed = 0;
+                has_above_horizon = 0;
             }
         }
     }
     if (in_pass) {
-        if (passes[pass_count].has_above_horizon) {
-            print_step_rows(pass_rows, pass_row_count);
-            found += pass_row_count;
-            pass_count++;
-        }
+        flush_pass(pass_buf, pass_len, pass_flushed, has_above_horizon, &pass_count, &found);
     }
 
-    if (found == 0 || pass_count == 0) {
+    if (found == 0) {
         printf("No mutual above-horizon moon visibility found matching both elevation windows.\n");
         return 0;
     }

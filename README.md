@@ -9,18 +9,27 @@ Given two stations' call signs, 4- or 6-character Maidenhead grid squares, indiv
 ## Features
 
 * **Zero External Dependencies:** Written in standard C11 using only the standard C library and `<math.h>`.
-* **4- & 6-Character Maidenhead Grid Support:** Accepts either 4-character grids (`EM46`, centered on the 2° × 1° square) or 6-character grids (`EM46ab`, centered on the 5' × 2.5' sub-square) interchangeably for either station.
+* **4- or 6-Character Maidenhead Grids:** Accepts either 4-character squares (e.g., `EM46`, centered on the 2° × 1° square) or 6-character sub-squares (e.g., `EM46ab`, centered on the 5' × 2.5' sub-square) interchangeably for either station.
 * **Independent Station Constraints & Ground Gain:** Supports separate elevation bounds and antenna heights (in feet) for both stations, accurately modeling fixed-elevation ground-gain Yagis alongside elevated Az/El arrays.
-* **Automated Lobe Peak Elevation Printout:** Displays each station's constructive ground-reflection lobe peak elevation angles (+6.02 dB each) right in the report header.
-* **Full 6m RF & Topocentric Geometric Modeling:**
-  * **Earth–Moon Distance Degradation (`DistDeg`):** Calculated as `40 * log10(d / d_perigee)`, where `d` is the geocentric Earth–Moon distance (in km) and `d_perigee` is the lunar perigee reference distance (`356,500 km`).
-  * **Galactic Sky Temperature & Degradation (`SkyDeg`):** Estimates 50.1 MHz brightness temperature from Galactic coordinates `(l, b)`—where `l` is Galactic longitude (`0°`–`360°`) and `b` is Galactic latitude (`-90°` to `+90°`)—accounting for the galactic plane, Sagittarius A center, Cygnus X, and the North Polar Spur, and computes SNR degradation relative to a `4,500 K` cold-sky baseline.
-  * **Horizontal Ground-Reflection Gain (`GndGain`):** Calculated per station as `20 * log10(2 * |sin((2 * pi * h / lambda) * sin(theta))|)`, where `h` is the antenna height above ground (in feet), `lambda` is the 50.1 MHz wavelength (`~19.63 ft` / `5.98 m`), and `theta` is the Moon's topocentric elevation angle (clamped at a `0.25°` atmospheric grazing floor for slightly negative elevations). Yields up to `+6.02 dB` per station (`+12.04 dB` combined) at lobe peaks, with deep terrain nulls capped at `-8.0 dB` per station (`-16.0 dB` combined), or `0.00 dB` when height is set to `0`.
-  * **Topocentric Polarization Offset & Loss (`PolOff` / `PolDeg`):** Computes the geometric polarization mismatch angle `delta_theta = |q_my - q_dx|` (wrapped to `0°`–`90°`), where `q_my` and `q_dx` are the topocentric parallactic angles at each station, and theoretical mismatch loss `-20 * log10(cos(delta_theta))` (capped at `20.0 dB`).
-  * **Local Solar Elevation & TEC Regime (`TEC` / `Night%`):** Evaluates topocentric Sun elevation at both grids (`Night` when both stations have Sun elevation `<= -12°`, `Twil` below `0°`, `Day` above `0°`) to indicate whether ionospheric Faraday rotation is active or quiet.
+* **Automatic Below-Horizon Filtering:** Keeps slight negative elevation rise/set tails (e.g., `-3.0°` to `0.0°`) attached to normal above-horizon passes while automatically suppressing isolated passes that never rise above `0.0°` at both stations simultaneously.
+* **Full 6m RF & Geometric Modeling:**
+  * **Earth–Moon Distance Degradation (`DistDeg`):**
+    * **Formula:** `40 * log10(d / d_perigee)`
+    * **Variables:** `d` is the geocentric Earth–Moon distance in km; `d_perigee` is lunar perigee (`356,500 km`).
+  * **Galactic Sky Temperature & Degradation (`SkyDeg`):**
+    * **Coordinates:** `(l, b)` where `l` is Galactic longitude (`0°`–`360°`) and `b` is Galactic latitude (`-90°` to `+90°`).
+    * **Model:** Estimates 50.1 MHz brightness temperature across the galactic plane, Sagittarius A center, Cygnus X, and the North Polar Spur, computing SNR degradation relative to a `4,500 K` cold-sky baseline.
+  * **Horizontal Ground-Reflection Gain (`GndGain`):**
+    * **Formula:** `20 * log10(2 * |sin((2 * pi * h / lambda) * sin(theta))|)`
+    * **Variables:** `h` is the station's antenna height above flat ground (in feet); `lambda` is the 50.1 MHz wavelength (`~19.63 ft` / `5.98 m`); `theta` is the Moon's topocentric elevation angle (clamped to a `0.25°` atmospheric grazing floor for slight negative elevations).
+    * **Range:** Up to `+6.02 dB` per station (`+12.04 dB` combined) at lobe peaks, with nulls clamped to a realistic terrain floor of `-8.0 dB` per station (`-16.0 dB` combined). Set `h = 0` for `0.00 dB` free-space modeling.
+  * **Topocentric Spatial Polarization Offset & Loss (`PolOff` / `PolDeg`):**
+    * **Formula:** `delta_theta = |q_my - q_dx|` (folded to `0°`–`90°`), and `PolDeg = -20 * log10(cos(delta_theta))`
+    * **Variables:** `q_my` and `q_dx` are the topocentric parallactic angles at each station; `delta_theta` is the geometric polarization mismatch angle (`0°`–`90°`). Capped at `20.0 dB`.
+  * **Local Solar Elevation & TEC Regime (`TEC` / `Night%`):** Evaluates topocentric Sun elevation at both grids (`Night` when both stations have Sun elevation `<= -12°`, `Twil` when both are `<= 0°`, `Day` when either is `> 0°`) to indicate whether ionospheric Faraday rotation is active or quiet.
   * **Two-Way Doppler Shift (`DoppHz`):** Calculates exact 50.1 MHz path Doppler shift from topocentric lunar range rates.
   * **Solar Noise Proximity (`SunSep`):** Tracks Sun–Moon angular separation and flags windows under `25.0°` with `SUN!`.
-* **Smart Below-Horizon Filtering & Best-Window Pass Summary:** Keeps `-3.0°` to `0.0°` rise/set tails attached to normal above-horizon windows while automatically suppressing isolated below-horizon-only passes (`<= 0.0°`), then highlights optimal UTC timestamps across Faraday rotation regimes (**Peak**, **Avg -3dB**, **Worst -20dB**) and quiet nighttime **Steady (Low-TEC)** conditions.
+* **Automated Best-Window Pass Summary:** Groups contiguous visibility intervals into passes and highlights optimal UTC timestamps across Faraday rotation regimes (**Peak**, **Avg -3dB**, **Worst -20dB**) and quiet nighttime **Steady (Low-TEC)** conditions.
 
 ---
 
@@ -47,12 +56,12 @@ Run `./eme_planner` and follow the interactive prompts:
 
 ```text
 Enter Your Call Sign: K5ABC
-Enter Your 4- or 6-char Grid (e.g., EM46 or EM46ab): EM36ab
+Enter Your 4- or 6-char Grid (e.g., EM46 or EM46ab): EM36
 Your Minimum Moon Elevation (deg): 2
 Your Maximum Moon Elevation (deg): 25
 Your Antenna Height Above Ground in ft (0 for free-space): 45
 Enter DX Call Sign: DL1XYZ
-Enter DX 4- or 6-char Grid (e.g., JO62 or JO62ab): JO62
+Enter DX 4- or 6-char Grid (e.g., JO62 or JO62cd): JO62
 DX Minimum Moon Elevation (deg): 0
 DX Maximum Moon Elevation (deg): 90
 DX Antenna Height Above Ground in ft (0 for free-space): 0
@@ -66,32 +75,35 @@ Enter Step Interval in minutes (e.g., 5, 10, 15): 15
 ## Sample Output
 
 ```text
-=== 6m (50.1 MHz) EME Planner: K5ABC (EM36AB) <-> DL1XYZ (JO62) ===
+=== 6m (50.1 MHz) EME Planner: K5ABC (EM36) <-> DL1XYZ (JO62) ===
 Window: 2026-12-05 00:00 UTC to 2026-12-07 23:45 UTC (Step: 15 min)
 K5ABC: El 2.0-25.0°, Ant 45ft | DL1XYZ: El 0.0-90.0°, Ant 0ft | Night SunEl <= -12°
 K5ABC Lobe Peaks (45ft): 6.3°, 19.1°, 32.8°, 48.5°, 71.3° (+6.02 dB each)
 DL1XYZ Lobe Peaks (0ft): Free-space (0.00 dB)
 
-UTC Time         | My Az / El    | DX Az / El    | DistDeg | SkyDeg  | GndGain  | PolOff | PolDeg   | PathSky  | Tot+Pol  | DoppHz  | TEC   | SunSep     
------------------------------------------------------------------------------------------------------------------------------------------------------------
-2026-12-05 13:30 | 124.2 /  3.2  | 208.1 / 25.4  | -1.91dB | -2.14dB | +4.04dB |  41.8° | - 2.55dB |  -0.01dB |  -2.56dB |   +64Hz | Day   |  52.4°     
-2026-12-05 13:45 | 126.8 /  5.9  | 211.9 / 23.8  | -1.91dB | -2.14dB | +6.00dB |  42.3° | - 2.61dB |  +1.95dB |  -0.66dB |   +60Hz | Day   |  52.3°     
-2026-12-05 14:00 | 129.5 /  8.6  | 215.6 / 22.1  | -1.91dB | -2.14dB | +5.23dB |  42.7° | - 2.67dB |  +1.18dB |  -1.49dB |   +56Hz | Day   |  52.2°     
+UTC Time         | My Az / El     | DX Az / El     | DistDeg | SkyDeg  | GndGain  | PolOff | PolDeg   | PathSky  | Tot+Pol  | DoppHz  | TEC   | SunSep     
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
+2026-12-05 12:15 |  94.8 /   3.7  | 212.5 /  32.1  | -1.58dB | -0.00dB | +4.47dB |  41.2° | - 2.47dB |  +2.89dB |  +0.42dB |   +68Hz | Day   |  52.4°     
+2026-12-05 12:30 |  97.1 /   6.5  | 216.8 /  30.4  | -1.58dB | -0.00dB | +6.01dB |  41.8° | - 2.55dB |  +4.43dB |  +1.88dB |   +64Hz | Day   |  52.3°     
+2026-12-05 12:45 |  99.4 /   9.3  | 220.9 /  28.5  | -1.58dB | -0.00dB | +3.12dB |  42.3° | - 2.62dB |  +1.54dB |  -1.08dB |   +60Hz | Day   |  52.2°     
 ...
 
 === Best-Window Pass Summary (3 Passes Found) ===
 Pass | Start UTC        | End UTC          | Dur    | Night% | Peak (Faraday)       | Avg Faraday (-3dB)   | Worst Faraday (-20dB) | Steady (Low-TEC)       | Min SunSep 
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------------
-#1   | 2026-12-05 13:30 | 2026-12-05 15:15 | 2h00m  |     0% | 13:45 ( +1.95dB)     | 13:45 ( -1.05dB)     | 13:45 (-18.05dB)      | 13:45 ( -0.66dB)       |  51.6°     
-#2   | 2026-12-06 14:15 | 2026-12-06 16:00 | 2h00m  |     0% | 14:30 ( +2.41dB)     | 14:30 ( -0.59dB)     | 14:30 (-17.59dB)      | 14:30 ( -0.18dB)       |  39.8°     
-#3   | 2026-12-07 15:00 | 2026-12-07 16:45 | 2h00m  |     0% | 15:15 ( +2.78dB)     | 15:15 ( -0.22dB)     | 15:15 (-17.22dB)      | 15:15 ( +0.21dB)       |  28.1°     
+#1   | 2026-12-05 12:15 | 2026-12-05 14:00 | 2h00m  |     0% | 12:30 ( +4.43dB)     | 12:30 ( +1.43dB)     | 12:30 (-15.57dB)      | 12:30 ( +1.88dB)       |  51.8°     
+#2   | 2026-12-06 13:00 | 2026-12-06 14:45 | 2h00m  |     0% | 13:15 ( +4.12dB)     | 13:15 ( +1.12dB)     | 13:15 (-15.88dB)      | 13:15 ( +1.64dB)       |  39.4°     
+#3   | 2026-12-07 13:45 | 2026-12-07 15:30 | 2h00m  |     0% | 14:00 ( +3.79dB)     | 14:00 ( +0.79dB)     | 14:00 (-16.21dB)      | 14:00 ( +1.41dB)       |  27.1°     
 
--> Prime Window Overall: Pass #3 at 2026-12-07 15:15 UTC (0% Night | Peak Faraday: +2.78dB, Avg Faraday: -0.22dB, Worst Faraday: -17.22dB, Steady Low-TEC: +0.21dB)
+-> Prime Window Overall: Pass #1 at 2026-12-05 12:30 UTC (0% Night | Peak Faraday: +4.43dB, Avg Faraday: +1.43dB, Worst Faraday: -15.57dB, Steady Low-TEC: +1.88dB)
 ```
 
 ---
 
 ## Understanding the Output
+
+### Report Header & Lobe Peaks
+Before the interval table, `eme_planner` prints each station's elevation window, antenna height, and calculated **ground-reflection lobe peak elevation angles** (`+6.02 dB` each), or `Free-space (0.00 dB)` when height is set to `0`.
 
 ### Detailed Interval Table Columns
 
@@ -102,8 +114,8 @@ Pass | Start UTC        | End UTC          | Dur    | Night% | Peak (Faraday)   
 | **`DX Az / El`** | Topocentric Moon Azimuth and Elevation (degrees) at the DX grid. |
 | **`DistDeg`** | Two-way path loss degradation relative to perigee (`0.00 dB` to `-2.29 dB`). |
 | **`SkyDeg`** | Galactic sky noise SNR degradation at 50.1 MHz relative to `4,500 K` cold sky. |
-| **`GndGain`** | Combined two-way horizontal ground-reflection lobe gain (`+dB` boost at lobe peaks, down to `-8.00 dB` per station in terrain nulls, `0.00 dB` if height = `0`). |
-| **`PolOff`** | Topocentric geometric spatial polarization offset (`0°`–`90°`) between horizontal linear antennas. |
+| **`GndGain`** | Combined two-way horizontal ground-reflection lobe gain (`+dB` boost at lobe peaks, clamped at `-8.0 dB` per station in nulls, `0.00 dB` if height = `0`). |
+| **`PolOff`** | Geometric topocentric spatial polarization offset (`0°`–`90°`) between horizontal linear antennas (`|q_my - q_dx|`). |
 | **`PolDeg`** | Theoretical polarization mismatch loss from `PolOff` (capped at `-20.00 dB`). |
 | **`PathSky`** | Net signal margin (`GndGain - DistDeg - SkyDeg`) assuming `0 dB` polarization loss (best-case Faraday alignment peak). |
 | **`Tot+Pol`** | Net signal margin (`PathSky - PolDeg`) including fixed geometric polarization mismatch (steady-state low-TEC nighttime signal). |
@@ -115,7 +127,7 @@ Pass | Start UTC        | End UTC          | Dur    | Night% | Peak (Faraday)   
 
 | Column | Description |
 | :--- | :--- |
-| **`Pass`** | Sequential pass number within the requested date window. |
+| **`Pass`** | Sequential pass number within the requested date window (isolated below-horizon-only passes are automatically omitted). |
 | **`Start UTC` / `End UTC`** | First and last mutually visible timestamps in the pass. |
 | **`Dur`** | Total duration of mutual visibility (`XhYYm`). |
 | **`Night%`** | Percentage of the pass where **both** stations are in astronomical/nautical darkness (`SunEl <= -12°`). High `Night%` favors stable `Steady (Low-TEC)` alignment. |
@@ -130,20 +142,19 @@ Pass | Start UTC        | End UTC          | Dur    | Night% | Peak (Faraday)   
 ## Quick-Start Tips & Troubleshooting
 
 * **Choosing the Right Antenna Height (`0` vs. Physical Height):**
-  * **Single fixed-elevation Yagi (`0°`–`15°` elevation) over flat ground:** Enter its physical height in feet above ground to model ground-reflection lobe peaks (`+6.02 dB`) and nulls.
-  * **Elevating multi-Yagi array (e.g., 4×7 el on Az/El):** Enter `0` ft. Stacked arrays have narrow vertical beamwidths that suppress ground reflections once elevated above `~10°`, operating essentially in free space (`0.00 dB`).
+  * **Elevating multi-Yagi arrays (e.g., 4×7 el on Az/El):** Enter **`0`**. Stacked arrays have a narrow vertical beamwidth that suppresses ground reflections once elevated above `~10°`, operating essentially in free space (`0.00 dB` modifier).
+  * **Single fixed-elevation Yagi (`0°`–`15°` elevation) over flat ground:** Enter its **physical height in feet** above ground to model constructive ground-reflection lobe peaks (`+6.02 dB`) and inter-lobe nulls.
 * **Choosing Between `Avg Faraday` and `Steady (Low-TEC)`:**
-  * If **`Night%` is high (`70%–100%`)** and **`TEC` reads `Night`**, ionospheric Faraday rotation is minimal—rely on **`Steady (Low-TEC)`** and time your QSO when `PolOff` is small (`< 30°`).
-  * If **`Night%` is `0%` or low** (such as trans-continental east–west paths where one station is always sunlit), Faraday rotation will continuously cycle polarization—use **`Avg Faraday (-3dB)`** as your realistic signal expectation.
-* **Handling Negative `GndGain` Nulls:**
-  * Check the **`Lobe Peaks`** printed in the header right below the window info. If `GndGain` drops to `-8.00 dB` (or `-16.00 dB` combined) mid-pass, the Moon is passing through a destructive ground-reflection null halfway between two lobe peaks. Wait 15–30 minutes for the Moon's elevation to move back into the next constructive lobe.
-* **Working Around High Galactic Sky Noise (`SkyDeg`):**
-  * When the Moon passes near the Galactic Center (Sagittarius) or Cygnus, `SkyDeg` can reach `-8 dB` to `-12 dB`, drowning out weak 6m signals. For difficult single-Yagi contacts, pick dates where `SkyDeg` is `-2.0 dB` or better (`0.00 dB` indicates cold galactic sky).
-* **Solar Proximity (`SUN!` Warning):**
-  * When `SunSep` drops below `25.0°`, solar radio noise enters your Yagi's forward lobes and raises the receiver noise floor. Avoid scheduling weak-signal skeds during `SUN!` windows.
-* **No Mutual Visibility Found / Compilation Issues:**
-  * Verify that `End Date UTC` is on or after `Start Date UTC`, and that your `Max El` is greater than `Min El`.
-  * If `gcc` reports `undefined reference to sin` or `log10`, make sure you include `-lm` at the end of your compile command.
+  * Check **`Night%`** in the summary table (and **`TEC`** in the interval rows).
+  * If **`Night%` is high (`> 70%`)**, both stations are in darkness, TEC is low, and Faraday rotation slows down—rely on **`Steady (Low-TEC)`** and aim for timestamps with a low **`PolOff`** (`< 30°`).
+  * If **`Night%` is low (`0%–30%`)**, at least one station is in daylight/twilight with active Faraday cycling—plan around **`Avg Faraday (-3dB)`** rather than `Steady (Low-TEC)`.
+* **Understanding Negative `GndGain` Nulls:**
+  * Ground reflections produce constructive peaks (`+6.02 dB`) at the angles listed in the header, but cause destructive interference nulls (clamped at `-8.0 dB` per station) halfway between lobes. If a timestamp shows a sharp dip in `GndGain`, check the Moon elevation against your station's Lobe Peaks.
+* **High Sky Noise (`SkyDeg`) & `SUN!` Warnings:**
+  * When the Moon crosses the Galactic Center (Sagittarius) or Cygnus X, `SkyDeg` can degrade SNR by `-6 dB` to `-12 dB`. Favor dates when the Moon is in colder regions of the sky (`SkyDeg` near `-0.00dB`) and `SunSep` is well above `25.0°`.
+* **Compilation or Empty Output:**
+  * Always include `-lm` at the end of your `gcc` command to link the math library.
+  * If `No mutual above-horizon moon visibility found` appears, widen your elevation bounds (`Min El` / `Max El`) or verify that your grid squares are valid 4- or 6-character Maidenhead locators (e.g., `EM46` or `EM46ab`).
 
 ---
 
