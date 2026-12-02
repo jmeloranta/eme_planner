@@ -2,7 +2,7 @@
 
 A lightweight, zero-dependency C command-line tool for scheduling **6-meter (50.1 MHz) Earth–Moon–Earth (Moonbounce)** amateur radio contacts.
 
-Given two stations' call signs, 4-character Maidenhead grid squares, individual antenna elevation limits, antenna heights above ground, and a UTC date range, `eme_planner` calculates every mutual visibility window along with Earth–Moon path loss, 50 MHz galactic sky noise degradation, ground-reflection lobe gain, geometric polarization offset, Faraday rotation peak/average/worst losses, local solar TEC regimes, two-way Doppler shift, and solar proximity warnings.
+Given two stations' call signs, 4-character Maidenhead grid squares, individual antenna elevation limits, antenna heights above ground, and a UTC date range, `eme_planner` calculates every mutual visibility window along with Earth–Moon path loss, 50 MHz galactic sky noise degradation, ground-reflection lobe gain and peak elevations, geometric polarization offset, Faraday rotation peak/average/worst losses, local solar TEC regimes, two-way Doppler shift, and solar proximity warnings.
 
 ---
 
@@ -10,12 +10,13 @@ Given two stations' call signs, 4-character Maidenhead grid squares, individual 
 
 * **Zero External Dependencies:** Written in standard C11 using only the standard C library and `<math.h>`.
 * **Independent Station Constraints & Ground Gain:** Supports separate elevation bounds and antenna heights (in feet) for both stations, accurately modeling fixed-elevation ground-gain Yagis alongside elevated Az/El arrays.
+* **Lobe Peak Elevation Printout:** Automatically calculates and displays each station's constructive ground-reflection lobe peak angles (`+6.02 dB` each) in the report header whenever an antenna height `> 0` ft is specified (or `Free-space (0.00 dB)` when set to `0`).
 * **Full 6m RF & Geometric Modeling:**
-  * **Earth–Moon Distance Degradation (`DistDeg`):** Two-way \(40 \log_{10}(d / d_{\text{perigee}})\) path loss relative to lunar perigee (`356,500 km`).
+  * **Earth–Moon Distance Degradation (`DistDeg`):** Two-way $40 \log_{10}(d / d_{\text{perigee}})$ path loss relative to lunar perigee (`356,500 km`).
   * **Galactic Sky Temperature & Degradation (`SkyDeg`):** Estimates 50.1 MHz brightness temperature from Galactic coordinates (l, b)—accounting for the galactic plane, Sagittarius A center, Cygnus X, and the North Polar Spur—and computes SNR degradation relative to a `4,500 K` cold-sky baseline.
-  * **Horizontal Ground-Reflection Gain (`GndGain`):** Computes combined two-way ground-reflection lobe gain \(20 \log_{10}(2|\sin(\frac{2\pi h}{\lambda}\sin\theta)|)\) up to `+6.02 dB` per station (`+12.04 dB` combined), or `0.00 dB` when height is set to `0`.
-  * **Spatial Polarization Offset & Loss (`PolOff` / `PolDeg`):** Computes geometric polarization mismatch angle (0°–90°) from both stations' parallactic angles and theoretical mismatch loss \(-20 \log_{10}(\cos\Delta\theta)\) (capped at `20.0 dB`).
-  * **Local Solar Elevation & TEC Regime (`TEC` / `Night%`):** Evaluates topocentric Sun elevation at both grids (`Night` when both stations have Sun elevation <= -12°, `Twil` below 0°, `Day` above 0°) to indicate whether ionospheric Faraday rotation is active or quiet.
+  * **Horizontal Ground-Reflection Gain (`GndGain`):** Computes combined two-way ground-reflection lobe gain $20 \log_{10}(2|\sin(\frac{2\pi h}{\lambda}\sin\theta)|)$ up to `+6.02 dB` per station (`+12.04 dB` combined), clamped at `-20.00 dB` per station in deep nulls, or disabled (`0.00 dB`) when height is set to `0`.
+  * **Spatial Polarization Offset & Loss (`PolOff` / `PolDeg`):** Computes geometric polarization mismatch angle (0°–90°) from both stations' parallactic angles and theoretical mismatch loss $-20 \log_{10}(\cos\Delta\theta)$ (capped at `20.0 dB`).
+  * **Local Solar Elevation & TEC Regime (`TEC` / `Night%`):** Evaluates topocentric Sun elevation at both grids (`Night` when both stations have Sun elevation ≤ -12°, `Twil` below 0°, `Day` above 0°) to indicate whether ionospheric Faraday rotation is active or quiet.
   * **Two-Way Doppler Shift (`DoppHz`):** Calculates exact 50.1 MHz path Doppler shift from topocentric lunar range rates.
   * **Solar Noise Proximity (`SunSep`):** Tracks Sun–Moon angular separation and flags windows under `25.0°` with `SUN!`.
 * **Automated Best-Window Pass Summary:** Groups contiguous visibility intervals into passes and highlights optimal UTC timestamps across Faraday rotation regimes (**Peak**, **Avg -3dB**, **Worst -20dB**) and quiet nighttime **Steady (Low-TEC)** conditions.
@@ -62,6 +63,10 @@ Enter Step Interval in minutes (e.g., 5, 10, 15): 15
 ---
 
 ## Understanding the Output
+
+### Report Header
+* Displays the target frequency (`50.1 MHz`), call signs, grid squares, UTC date window, elevation limits, antenna heights, and the nighttime Sun elevation threshold (`<= -12°`).
+* Lists **Lobe Peaks** for both stations (e.g., `K5ABC Lobe Peaks (45ft): 6.3°, 19.1°, 32.8°... (+6.02 dB each)` or `Free-space (0.00 dB)` if height is `0`).
 
 ### Detailed Interval Table Columns
 

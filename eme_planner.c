@@ -335,6 +335,32 @@ double calc_ground_gain_db(double height_ft, double el_deg) {
   return (gain < MIN_GND_GAIN_DB) ? MIN_GND_GAIN_DB : gain;
 }
 
+// Print ground-reflection lobe peak elevation angles (+6.02 dB each) for a station
+void print_lobe_peaks(const char *call, double height_ft) {
+  printf("%s Lobe Peaks (%.0fft): ", call, height_ft);
+  if (height_ft <= 0.0) {
+    printf("Free-space (0.00 dB)\n");
+    return;
+  }
+  int count = 0;
+  for (int n = 0; n < 20; n++) {
+    double sin_el = ((2.0 * n + 1.0) * WAVELENGTH_FT) / (4.0 * height_ft);
+    if (sin_el > 1.0) break;
+    if (count > 0) printf(", ");
+    if (count >= 6) {
+      printf("...");
+      break;
+    }
+    printf("%.1f°", RAD2DEG(asin(sin_el)));
+    count++;
+  }
+  if (count == 0) {
+    printf("None (antenna height < 0.25 wavelengths / %.1f ft)\n", WAVELENGTH_FT * 0.25);
+  } else {
+    printf(" (+6.02 dB each)\n");
+  }
+}
+
 double calc_spatial_pol_offset(double q_my, double q_dx) {
   double diff = fabs(fmod(q_my + q_dx, 180.0));
   if (diff > 90.0) diff = 180.0 - diff;
@@ -368,6 +394,7 @@ void format_utc(time_t t, char *buf, size_t len) {
   struct tm *utc = gmtime(&t);
   strftime(buf, len, "%Y-%m-%d %H:%M", utc);
 }
+
 // Formats signed loss/gain relative to ideal perigee free-space baseline (negative = loss, positive = net gain)
 void format_signed_db(double loss_db, char *buf, size_t len) {
   double net = -loss_db;
@@ -440,8 +467,11 @@ int main() {
   printf("\n=== 6m (%.1f MHz) EME Planner: %s (%s) <-> %s (%s) ===\n",
 	 FREQ_MHZ, my_call, my_grid, dx_call, dx_grid);
   printf("Window: %s 00:00 UTC to %s UTC (Step: %d min)\n", start_date_str, end_label, step_min);
-  printf("%s: El %.1f-%.1f°, Ant %.0fft | %s: El %.1f-%.1f°, Ant %.0fft | Night SunEl <= %.0f°\n\n",
+  printf("%s: El %.1f-%.1f°, Ant %.0fft | %s: El %.1f-%.1f°, Ant %.0fft | Night SunEl <= %.0f°\n",
 	 my_call, my_min_el, my_max_el, my_ant_ft, dx_call, dx_min_el, dx_max_el, dx_ant_ft, NIGHT_SUN_EL_DEG);
+  print_lobe_peaks(my_call, my_ant_ft);
+  print_lobe_peaks(dx_call, dx_ant_ft);
+  printf("\n");
   printf("%-16s | %-13s | %-13s | %-7s | %-7s | %-8s | %-6s | %-8s | %-8s | %-8s | %-7s | %-5s | %-11s\n",
 	 "UTC Time", "My Az / El", "DX Az / El", "DistDeg", "SkyDeg", "GndGain", "PolOff", "PolDeg", "PathSky", "Tot+Pol", "DoppHz", "TEC", "SunSep");
   printf("-----------------------------------------------------------------------------------------------------------------------------------------------------------\n");
