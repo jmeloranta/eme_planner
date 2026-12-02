@@ -2,20 +2,19 @@
 
 A lightweight, zero-dependency C command-line tool for scheduling **6-meter (50.1 MHz) Earth–Moon–Earth (Moonbounce)** amateur radio contacts.
 
-Given two stations' call signs, 4-character Maidenhead grid squares, individual antenna elevation limits, antenna heights above ground, and a UTC date range, `eme_planner` calculates every mutual visibility window along with Earth–Moon path loss, 50 MHz galactic sky noise degradation, ground-reflection lobe gain, geometric polarization offset, Faraday rotation peak/average/worst losses, local solar TEC regimes, two-way Doppler shift, and solar proximity warnings.
+Given two stations' call signs, 4-character Maidenhead grid squares, individual antenna elevation limits, antenna heights above ground, and a UTC date range, `eme_planner` calculates every mutual visibility window along with Earth–Moon path loss, 50 MHz galactic sky noise degradation, ground-reflection lobe gain, topocentric geometric polarization offset, Faraday rotation peak/average/worst losses, local solar TEC regimes, two-way Doppler shift, and solar proximity warnings.
 
 ---
 
 ## Features
 
 * **Zero External Dependencies:** Written in standard C11 using only the standard C library and `<math.h>`.
-* **Independent Station Constraints & Ground Gain:** Supports separate elevation bounds and antenna heights (in feet) for both stations, accurately modeling fixed-elevation ground-gain Yagis alongside elevated Az/El arrays (enter `0` ft for free-space mode without ground-reflection lobes).
-* **Lobe Peak Elevation Printout:** Automatically calculates and displays each station's constructive ground-reflection lobe peak angles (`+6.02 dB` each) in the report header.
+* **Independent Station Constraints & Ground Gain:** Supports separate elevation bounds and antenna heights (in feet) for both stations, accurately modeling fixed-elevation ground-gain Yagis alongside elevated Az/El arrays, and prints each station's optimal ground-reflection lobe peak elevation angles in the report header.
 * **Full 6m RF & Geometric Modeling:**
   * **Earth–Moon Distance Degradation (`DistDeg`):** Two-way `40 * log10(d / d_perigee)` path loss relative to lunar perigee (`356,500 km`).
   * **Galactic Sky Temperature & Degradation (`SkyDeg`):** Estimates 50.1 MHz brightness temperature from Galactic coordinates `(l, b)`—accounting for the galactic plane, Sagittarius A center, Cygnus X, and the North Polar Spur—and computes SNR degradation relative to a `4,500 K` cold-sky baseline.
-  * **Horizontal Ground-Reflection Gain (`GndGain`):** Computes combined two-way ground-reflection lobe gain `20 * log10(2 * |sin((2 * pi * h / lambda) * sin(el))|)` up to `+6.02 dB` per station (`+12.04 dB` combined), or `0.00 dB` when height is set to `0`.
-  * **Spatial Polarization Offset & Loss (`PolOff` / `PolDeg`):** Computes geometric polarization mismatch angle (`0°`–`90°`) from both stations' parallactic angles and theoretical mismatch loss `-20 * log10(cos(delta_theta))` (capped at `20.0 dB`).
+  * **Horizontal Ground-Reflection Gain (`GndGain`):** Computes combined two-way ground-reflection lobe gain `20 * log10(2 * |sin((2 * pi * h / lambda) * sin(el))|)` up to `+6.02 dB` per station (`+12.04 dB` combined) at lobe peaks, or `0.00 dB` when height is set to `0` (free-space mode).
+  * **Topocentric Spatial Polarization Offset & Loss (`PolOff` / `PolDeg`):** Computes rigorous topocentric lunar coordinates (corrected for diurnal parallax) and derives the geometric polarization mismatch angle (`0°–90°`) from the difference between both stations' topocentric parallactic angles (`|q_my - q_dx|`), along with theoretical mismatch loss `-20 * log10(cos(offset))` (capped at `20.0 dB`).
   * **Local Solar Elevation & TEC Regime (`TEC` / `Night%`):** Evaluates topocentric Sun elevation at both grids (`Night` when both stations have Sun elevation `<= -12°`, `Twil` below `0°`, `Day` above `0°`) to indicate whether ionospheric Faraday rotation is active or quiet.
   * **Two-Way Doppler Shift (`DoppHz`):** Calculates exact 50.1 MHz path Doppler shift from topocentric lunar range rates.
   * **Solar Noise Proximity (`SunSep`):** Tracks Sun–Moon angular separation and flags windows under `25.0°` with `SUN!`.
@@ -65,8 +64,8 @@ Enter Step Interval in minutes (e.g., 5, 10, 15): 15
 ## Understanding the Output
 
 ### Report Header
-* Displays the target frequency (`50.1 MHz`), call signs, grids, UTC window, elevation limits, antenna heights, and the nighttime Sun elevation threshold (`-12°`).
-* Prints each station's **Lobe Peaks** (e.g., `K5ABC Lobe Peaks (45ft): 6.3°, 19.1°, 32.8°, 48.5°, 71.3° (+6.02 dB each)` or `Free-space (0.00 dB)` if height is `0`).
+* Displays the frequency (`50.1 MHz`), stations, grids, UTC window, step size, elevation constraints, antenna heights, and the `-12°` night TEC threshold.
+* **Lobe Peaks Printout:** Lists each station's constructive ground-reflection lobe peak elevations (`+6.02 dB` each), or `Free-space (0.00 dB)` when antenna height is set to `0`.
 
 ### Detailed Interval Table Columns
 
@@ -78,7 +77,7 @@ Enter Step Interval in minutes (e.g., 5, 10, 15): 15
 | **`DistDeg`** | Two-way path loss degradation relative to perigee (`0.00 dB` to `-2.29 dB`). |
 | **`SkyDeg`** | Galactic sky noise SNR degradation at 50.1 MHz relative to `4,500 K` cold sky. |
 | **`GndGain`** | Combined two-way horizontal ground-reflection lobe gain (`+dB` boost at lobe peaks, negative in deep nulls, `0.00 dB` if height = `0`). |
-| **`PolOff`** | Geometric spatial polarization offset (`0°`–`90°`) between horizontal linear antennas. |
+| **`PolOff`** | Geometric spatial polarization offset (`0°–90°`) between horizontal linear antennas based on topocentric parallactic angles. |
 | **`PolDeg`** | Theoretical polarization mismatch loss from `PolOff` (capped at `-20.00 dB`). |
 | **`PathSky`** | Net signal margin (`GndGain - DistDeg - SkyDeg`) assuming `0 dB` polarization loss (best-case Faraday alignment peak). |
 | **`Tot+Pol`** | Net signal margin (`PathSky - PolDeg`) including fixed geometric polarization mismatch (steady-state low-TEC nighttime signal). |
